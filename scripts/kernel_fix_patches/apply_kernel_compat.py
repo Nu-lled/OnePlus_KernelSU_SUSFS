@@ -717,7 +717,48 @@ RULES: tuple[Rule, ...] = (
             payload=("#include <linux/dma-buf.h>",),
         ),
     ),
-
+   
+    
+    # --- Restore vendor hook missing from the OnePlus 6.6.118 source -----
+    # ColorOS 17.0.1.202+ ships oplus_bsp_zram_opt.ko, which needs this hook.
+    # Without it the module fails to load: Android skips it, but a custom
+    # recovery's first-stage init treats the failure as fatal and hangs.
+    Rule(
+        rule_id="a15-66-vh-mm-get-zone-mark",
+        stage=1,
+        targets=(Target("android15-6.6", min_sublevel=118, soc="sun"),),
+        description="Add android_vh_mm_get_zone_mark (declaration, call site, export)",
+        edit=Composite(
+            edits=(
+                InsertRelative(
+                    relative_path="include/trace/hooks/vmscan.h",
+                    anchors=(r"^#endif /\* _TRACE_HOOK_VMSCAN_H \*/$",),
+                    before=True,
+                    payload=(
+                        "DECLARE_HOOK(android_vh_mm_get_zone_mark,",
+                        "\tTP_PROTO(struct zone *zone, unsigned long *mark),",
+                        "\tTP_ARGS(zone, mark));",
+                    ),
+                ),
+                InsertRelative(
+                    relative_path="mm/vmscan.c",
+                    anchors=(r"^\t\tif \(zone_watermark_ok_safe\(zone, order, mark, highest_zoneidx\)\)$",),
+                    before=True,
+                    payload=(
+                        "",
+                        "\t\ttrace_android_vh_mm_get_zone_mark(zone, &mark);",
+                        "",
+                    ),
+                ),
+                InsertRelative(
+                    relative_path="drivers/android/vendor_hooks.c",
+                    anchors=(r"^EXPORT_TRACEPOINT_SYMBOL_GPL\(android_vh_mm_customize_file_is_tiny\);$",),
+                    payload=("EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_mm_get_zone_mark);",),
+                ),
+            ),
+        ),
+    ),
+   
     # --- Temporary structural reshape + stage-2 conditional revert -------
     Rule(
         rule_id="a15-66-expand-last-vma-block",
