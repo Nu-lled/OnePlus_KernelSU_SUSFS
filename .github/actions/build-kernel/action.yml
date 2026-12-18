@@ -2283,7 +2283,23 @@ runs:
         echo "   - SHA256: $IMG_SHA256"
         echo "   - Build time: ${BUILD_TIME}s"
         echo "::endgroup::"
-
+    
+    - name: Verify recovery hook is in the kernel
+      if: ${{ env.KERNEL_VER == '6.6' && env.OP_SOC == 'sun' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        SYM=__tracepoint_android_vh_mm_get_zone_mark
+        MAP="$COMMON_KERNEL_FOLDER/out/System.map"
+        if [ ! -f "$MAP" ]; then
+          echo "::warning::System.map not found, could not verify $SYM"
+        elif grep -q " ${SYM}$" "$MAP"; then
+          echo "✅ $SYM is in the kernel"
+        else
+          echo "::error::$SYM is missing from the built kernel; custom recovery would hang"
+          exit 1
+        fi
+    
     - name: Create Kernel ZIP
       id: create_zip
       shell: bash
