@@ -2430,12 +2430,27 @@ runs:
         "$SC" --file "$CFG" -e NETFILTER_XT_TARGET_TPROXY -e NETFILTER_XT_MATCH_SOCKET -e NETFILTER_XT_MATCH_QUOTA
         "$SC" --file "$CFG" -e NF_TPROXY_IPV4 -e NF_TPROXY_IPV6
 
-        # External filesystems (NTFS3, exFAT, CIFS/SMB) & USB gadgets / Ethernet / gamepads
+        # External filesystems (NTFS3, exFAT, CIFS/SMB, Btrfs, XFS, ISO9660, UDF) & LUKS dm-crypt
         "$SC" --file "$CFG" -e NTFS3_FS -e NTFS3_LZX_XPRESS -e EXFAT_FS -e CIFS -e CIFS_ALLOW_INSECURE_LEGACY
-        "$SC" --file "$CFG" -e USB_CONFIGFS_F_HID -e USB_CONFIGFS_MASS_STORAGE
+        "$SC" --file "$CFG" -e BTRFS_FS -e XFS_FS -e ISO9660_FS -e JOLIET -e ZISOFS -e UDF_FS
+        "$SC" --file "$CFG" -e BLK_DEV_DM -e DM_CRYPT -e CRYPTO_XTS -e CRYPTO_ESSIV
+
+        # USB-C high-speed SSD (UAS), Serial/UART (ESP32/Arduino/Flipper), UVC HDMI capture & Gadgets
+        "$SC" --file "$CFG" -e USB_UAS
+        "$SC" --file "$CFG" -e USB_SERIAL -e USB_SERIAL_GENERIC -e USB_SERIAL_CH341 -e USB_SERIAL_CP210X -e USB_SERIAL_FTDI_SIO -e USB_SERIAL_PL2303 -e USB_ACM
+        "$SC" --file "$CFG" -e MEDIA_SUPPORT -e MEDIA_CAMERA_SUPPORT -e MEDIA_USB_SUPPORT -e USB_VIDEO_CLASS -e USB_VIDEO_CLASS_INPUT_EVDEV
+        "$SC" --file "$CFG" -e USB_CONFIGFS_F_HID -e USB_CONFIGFS_MASS_STORAGE -e USB_CONFIGFS_ECM -e USB_CONFIGFS_NCM -e USB_CONFIGFS_F_UVC
+
+        # USB Ethernet, Gamepads & External OTG Wi-Fi Monitor/Injection (nl80211/MAC80211 only;
+        # intentionally omits CFG80211_WEXT which modifies struct wiphy/wireless_dev and breaks GKI ABI)
         "$SC" --file "$CFG" -e USB_NET_DRIVERS -e USB_USBNET -e USB_NET_AX88179_178A -e USB_NET_CDCETHER -e USB_RTL8152
         "$SC" --file "$CFG" -e HID_SONY -e SONY_FF -e HID_PLAYSTATION -e PLAYSTATION_FF -e HID_NINTENDO -e JOYSTICK_XPAD
-        echo "✅ Battery, Quiet Logging, ZRAM & Power-User configs enabled"
+        "$SC" --file "$CFG" -e WLAN -e MAC80211 -e MAC80211_MESH
+        "$SC" --file "$CFG" -e WLAN_VENDOR_RALINK -e RT2X00 -e RT2800USB -e RT2800USB_RT33XX -e RT2800USB_RT35XX -e RT2800USB_RT3573 -e RT2800USB_RT53XX -e RT2800USB_RT55XX
+        "$SC" --file "$CFG" -e WLAN_VENDOR_ATH -e ATH_COMMON -e ATH9K_HTC
+        "$SC" --file "$CFG" -e WLAN_VENDOR_MEDIATEK -e MT7601U -e MT76_CORE -e MT76x02_LIB -e MT76x02_USB -e MT76x2_COMMON -e MT76x2U
+        "$SC" --file "$CFG" -e WLAN_VENDOR_REALTEK -e RTL8XXXU
+        echo "✅ Battery, Quiet Logging, ZRAM & Power-User Hardware configs enabled"
         echo "::endgroup::"
 
     - name: Add Build based configs
