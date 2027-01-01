@@ -2401,56 +2401,34 @@ runs:
         echo "✅ ADIOS I/O Scheduler applied"
         echo "::endgroup::"
 
-    - name: Enable Battery, Quiet Logging, ZRAM & Power-User Configs
+    - name: Enable Battery, Quiet Logging & ABI-Safe Storage Configs
       shell: bash
       run: |
         set -euo pipefail
-        echo "::group::Enable Battery, Quiet Logging, ZRAM & Power-User Configs"
+        echo "::group::Enable Battery, Quiet Logging & ABI-Safe Storage Configs"
         CFG="$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig"
         SC="$COMMON_KERNEL_FOLDER/scripts/config"
 
-        # Idle & screen-on battery efficiency (100% GKI ABI-safe)
+        # Idle & screen-on battery efficiency (100% GKI ABI-safe: only flips static bool defaults)
+        # - WQ_POWER_EFFICIENT_DEFAULT -> kernel/workqueue.c: static bool wq_power_efficient
+        # - RCU_LAZY_DEFAULT_OFF -> kernel/rcu/tree.c: static bool enable_rcu_lazy (RCU_LAZY=y is already in GKI)
         "$SC" --file "$CFG" -e WQ_POWER_EFFICIENT_DEFAULT
-        "$SC" --file "$CFG" -e RCU_LAZY -d RCU_LAZY_DEFAULT_OFF
+        "$SC" --file "$CFG" -d RCU_LAZY_DEFAULT_OFF
 
-        # Quiet console logging & disable non-ABI heavy debug tracers/watchdogs
-        # (NEVER disables TRACEPOINTS, DEBUG_FS, AUDIT, or SCHEDSTATS to preserve GKI KMI/ABI)
+        # Quiet console logging (integer constants in kernel/printk/printk.c; zero ABI impact)
         "$SC" --file "$CFG" --set-val CONSOLE_LOGLEVEL_DEFAULT 3 --set-val MESSAGE_LOGLEVEL_DEFAULT 4
-        "$SC" --file "$CFG" -d DETECT_HUNG_TASK -d SOFTLOCKUP_DETECTOR -d FTRACE_SYSCALLS -d STACK_TRACER -d BLK_DEV_IO_TRACE
 
-        # ZRAM ZSTD compression, writeback & memory tracking (preserves GKI y/m ZRAM mode)
-        "$SC" --file "$CFG" -e CRYPTO_ZSTD -e ZSTD_COMPRESS -e ZSTD_DECOMPRESS
-        "$SC" --file "$CFG" -e ZRAM_BACKEND_ZSTD -e ZRAM_WRITEBACK -e ZRAM_MEMORY_TRACKING
-
-        # Native WireGuard & full nftables + TPROXY transparent proxy support
-        "$SC" --file "$CFG" -e WIREGUARD
-        "$SC" --file "$CFG" -e NF_TABLES -e NF_TABLES_INET -e NF_TABLES_IPV4 -e NF_TABLES_IPV6
-        "$SC" --file "$CFG" -e NFT_CT -e NFT_NAT -e NFT_MASQ -e NFT_REDIR -e NFT_TPROXY -e NFT_SOCKET
-        "$SC" --file "$CFG" -e NFT_FIB_IPV4 -e NFT_FIB_IPV6 -e NFT_REJECT -e NFT_COMPAT
-        "$SC" --file "$CFG" -e NETFILTER_XT_TARGET_TPROXY -e NETFILTER_XT_MATCH_SOCKET -e NETFILTER_XT_MATCH_QUOTA
-        "$SC" --file "$CFG" -e NF_TPROXY_IPV4 -e NF_TPROXY_IPV6
-
-        # External filesystems (NTFS3, exFAT, CIFS/SMB, Btrfs, XFS, ISO9660, UDF) & LUKS dm-crypt
-        "$SC" --file "$CFG" -e NTFS3_FS -e NTFS3_LZX_XPRESS -e EXFAT_FS -e CIFS -e CIFS_ALLOW_INSECURE_LEGACY
-        "$SC" --file "$CFG" -e BTRFS_FS -e XFS_FS -e ISO9660_FS -e JOLIET -e ZISOFS -e UDF_FS
-        "$SC" --file "$CFG" -e BLK_DEV_DM -e DM_CRYPT -e CRYPTO_XTS -e CRYPTO_ESSIV
-
-        # USB-C high-speed SSD (UAS), Serial/UART (ESP32/Arduino/Flipper), UVC HDMI capture & Gadgets
-        "$SC" --file "$CFG" -e USB_UAS
-        "$SC" --file "$CFG" -e USB_SERIAL -e USB_SERIAL_GENERIC -e USB_SERIAL_CH341 -e USB_SERIAL_CP210X -e USB_SERIAL_FTDI_SIO -e USB_SERIAL_PL2303 -e USB_ACM
-        "$SC" --file "$CFG" -e MEDIA_SUPPORT -e MEDIA_CAMERA_SUPPORT -e MEDIA_USB_SUPPORT -e USB_VIDEO_CLASS -e USB_VIDEO_CLASS_INPUT_EVDEV
-        "$SC" --file "$CFG" -e USB_CONFIGFS_F_HID -e USB_CONFIGFS_MASS_STORAGE -e USB_CONFIGFS_ECM -e USB_CONFIGFS_NCM -e USB_CONFIGFS_F_UVC
-
-        # USB Ethernet, Gamepads & External OTG Wi-Fi Monitor/Injection (nl80211/MAC80211 only;
-        # intentionally omits CFG80211_WEXT which modifies struct wiphy/wireless_dev and breaks GKI ABI)
-        "$SC" --file "$CFG" -e USB_NET_DRIVERS -e USB_USBNET -e USB_NET_AX88179_178A -e USB_NET_CDCETHER -e USB_RTL8152
-        "$SC" --file "$CFG" -e HID_SONY -e SONY_FF -e HID_PLAYSTATION -e PLAYSTATION_FF -e HID_NINTENDO -e JOYSTICK_XPAD
-        "$SC" --file "$CFG" -e WLAN -e MAC80211 -e MAC80211_MESH
-        "$SC" --file "$CFG" -e WLAN_VENDOR_RALINK -e RT2X00 -e RT2800USB -e RT2800USB_RT33XX -e RT2800USB_RT35XX -e RT2800USB_RT3573 -e RT2800USB_RT53XX -e RT2800USB_RT55XX
-        "$SC" --file "$CFG" -e WLAN_VENDOR_ATH -e ATH_COMMON -e ATH9K_HTC
-        "$SC" --file "$CFG" -e WLAN_VENDOR_MEDIATEK -e MT7601U -e MT76_CORE -e MT76x02_LIB -e MT76x02_USB -e MT76x2_COMMON -e MT76x2U
-        "$SC" --file "$CFG" -e WLAN_VENDOR_REALTEK -e RTL8XXXU
-        echo "✅ Battery, Quiet Logging, ZRAM & Power-User Hardware configs enabled"
+        # Self-contained external filesystems (NTFS3, ISO9660, UDF)
+        # Uses only BUFFER_HEAD/NLS/LEGACY_DIRECT_IO (already =y via EXT4_FS/EXFAT_FS in GKI).
+        # Note: WireGuard, TPROXY, exFAT, dm-crypt, ZSTD, ZRAM_WRITEBACK, USB UAS, UVC,
+        # ConfigFS HID/MassStorage/ECM/NCM/UVC, and Sony/Nintendo/Xbox gamepads are ALREADY =y in GKI.
+        # NEVER toggle DETECT_HUNG_TASK, SOFTLOCKUP_DETECTOR, BLK_DEV_IO_TRACE, NF_TABLES,
+        # MAC80211/MAC80211_MESH, BTRFS_FS, CIFS, XFS_FS, or force GKI =m modules (ZRAM, USB_SERIAL,
+        # USB_ACM, USB_NET_DRIVERS, USB_USBNET, USB_RTL8152, RFKILL) to =y -- those alter core GKI
+        # structs (task_struct, request_queue, net, sk_buff, net_device) and break vendor_dlkm boot.
+        "$SC" --file "$CFG" -e NTFS3_FS -e NTFS3_LZX_XPRESS
+        "$SC" --file "$CFG" -e ISO9660_FS -e JOLIET -e ZISOFS -e UDF_FS
+        echo "✅ ABI-safe battery, quiet logging & storage configs enabled"
         echo "::endgroup::"
 
     - name: Add Build based configs
@@ -2953,6 +2931,16 @@ runs:
         [ -f "$ABI_STAGE/abi-check.txt" ] && STAGE_FILES+=(abi-check.txt)
         if [ ${#STAGE_FILES[@]} -gt 0 ]; then
           tar -czf "$ARTIFACTS_FOLDER/${ENTRY}.tar.gz" -C "$ABI_STAGE" "${STAGE_FILES[@]}"
+        fi
+
+        # Hard GKI ABI safety gate: refuse to package an AnyKernel3 ZIP when GKI CRCs broke
+        if [ "${GKI_CHANGED_SCOPE:-none}" = "full" ] && [ -f "$ABI_STAGE/abi-check.txt" ]; then
+          if grep -Eq '^GKI (crc-changed|missing) \([1-9]' "$ABI_STAGE/abi-check.txt"; then
+            echo "::error::GKI ABI CRC break detected for ${ENTRY} -- refusing to package an unbootable kernel!"
+            head -n 40 "$ABI_STAGE/abi-check.txt"
+            echo "::endgroup::"
+            exit 1
+          fi
         fi
         echo "::endgroup::"
 
