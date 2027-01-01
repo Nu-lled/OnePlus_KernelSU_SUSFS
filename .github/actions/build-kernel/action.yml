@@ -2569,14 +2569,18 @@ runs:
         "$COMMON_KERNEL_FOLDER/scripts/config" --file "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" --set-str DEBLOAT_VENDOR_MODULES "${RAW_JOINED:-}"
         
         KERNEL_VERSION="${{ env.KERNEL_VER }}"
+        VM_DIR="$KERNEL_PATCHES_FOLDER/common/vendor_modules"
         MIN_VERSION="5.16"
         if [ "$(printf '%s\n' "$KERNEL_VERSION" "$MIN_VERSION" | sort -V | head -n1)" = "$KERNEL_VERSION" ]; then
-          patch -p1 < "$KERNEL_PATCHES_FOLDER/common/vendor_modules/0001-Support-conditional-vendor-modules-blacklisting-5.15-and-below.patch"
-        elif [ "$KERNEL_VERSION" = "6.1" ]; then
-          patch -p1 < "$KERNEL_PATCHES_FOLDER/common/vendor_modules/0001-Support-conditional-vendor-modules-blacklisting-6.1-only.patch"
+          VM_PATCH="$VM_DIR/0001-Support-conditional-vendor-modules-blacklisting-5.15-and-below.patch"
+        elif [ "$KERNEL_VERSION" = "6.1" ] && [ -f "$VM_DIR/0001-Support-conditional-vendor-modules-blacklisting-6.1-only.patch" ]; then
+          VM_PATCH="$VM_DIR/0001-Support-conditional-vendor-modules-blacklisting-6.1-only.patch"
+        elif [ "$KERNEL_VERSION" != "6.1" ] && [ -f "$VM_DIR/0001-Support-conditional-vendor-modules-blacklisting-6.6-and-above.patch" ]; then
+          VM_PATCH="$VM_DIR/0001-Support-conditional-vendor-modules-blacklisting-6.6-and-above.patch"
         else
-          patch -p1 < "$KERNEL_PATCHES_FOLDER/common/vendor_modules/0001-Support-conditional-vendor-modules-blacklisting-6.6-and-above.patch"
+          VM_PATCH="$VM_DIR/0001-Support-conditional-vendor-modules-blacklisting-6.1-and-above.patch"
         fi
+        patch -p1 < "$VM_PATCH"
         echo "::endgroup::"
         echo "✅ Disabled Vendor / Kernel Modules"
         
