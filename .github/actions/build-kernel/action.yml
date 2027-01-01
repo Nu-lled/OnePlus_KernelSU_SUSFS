@@ -451,6 +451,40 @@ runs:
         echo "SUSFS_FOLDER=$SUSFS_DIR" >> "$GITHUB_ENV"
         echo "KSU_FOLDER=$KSU_DIR" >> "$GITHUB_ENV"
         echo "KSUN_FOLDER=$KSUN_DIR" >> "$GITHUB_ENV"
+        if [ -d "$GITHUB_WORKSPACE/patches" ]; then
+          LOCAL_PATCHES_DIR="$GITHUB_WORKSPACE/patches"
+        elif [ -d "$GITHUB_WORKSPACE/action-source/patches" ]; then
+          LOCAL_PATCHES_DIR="$GITHUB_WORKSPACE/action-source/patches"
+        else
+          LOCAL_PATCHES_DIR=""
+        fi
+        echo "LOCAL_PATCHES_FOLDER=$LOCAL_PATCHES_DIR" >> "$GITHUB_ENV"
+
+        case "${OP_BRANCH:-}" in
+          wild/sm8750|wild/sm8850|wild/sm8845|wild/sm8975)
+            OP_SOC_TIER="oryon_2cluster"
+            ;;
+          wild/sm8650|wild/sm8550|wild/sm8735)
+            OP_SOC_TIER="qcom_4cluster"
+            ;;
+          wild/sm8450|wild/sm8475|wild/sm8635|wild/sm7675|wild/sm7635|wild/sm7550)
+            OP_SOC_TIER="qcom_3cluster"
+            ;;
+          wild/sm6375)
+            OP_SOC_TIER="qcom_2cluster"
+            ;;
+          wild/mt6989|wild/mt6991|wild/mt6993)
+            OP_SOC_TIER="mtk_allbig"
+            ;;
+          wild/mt6983|wild/mt6897|wild/mt6895|wild/mt6878|wild/mt6835|wild/mt6833|wild/mt6789)
+            OP_SOC_TIER="mtk_biglittle"
+            ;;
+          *)
+            OP_SOC_TIER="generic"
+            ;;
+        esac
+        echo "OP_SOC_TIER=$OP_SOC_TIER" >> "$GITHUB_ENV"
+        echo "LOCAL_PATCHES_APPLIED=0" >> "$GITHUB_ENV"
         
         DEBUG_ZIP_NAME="debug_${OP_MODEL}_${OP_OS_VERSION}.zip"
         echo "DEBUG_ZIP_NAME=$DEBUG_ZIP_NAME" >> "$GITHUB_ENV"
@@ -1916,6 +1950,94 @@ runs:
         echo "✅ Optimisation Patches applied"
         echo "::endgroup::"
 
+    - name: Apply Local Fork Hardening & Per-SoC Patches
+      shell: bash
+      if: ${{ env.LOCAL_PATCHES_FOLDER != '' }}
+      run: |
+        set -euo pipefail
+        echo "::group::Apply Local Fork Hardening & Per-SoC Patches"
+        cd "$COMMON_KERNEL_FOLDER"
+        PATCH_ROOT="$LOCAL_PATCHES_FOLDER"
+        KERNEL_VERSION="${{ env.KERNEL_VER }}"
+        GKI_KEY="${ANDROID_VER}-${KERNEL_VERSION}"
+        SOC_BRANCH="${OP_BRANCH#wild/}"
+        APPLIED_LIST=()
+
+        apply_local_patch() {
+          local pf="$1"
+          [ -f "$pf" ] || return 0
+          echo "Applying local patch: ${pf#$PATCH_ROOT/}"
+          patch -p1 --forward < "$pf"
+          APPLIED_LIST+=("$(basename "$pf")")
+        }
+
+        if [ "${OP_OPT:-true}" = "true" ]; then
+          if [ "${OP_OPT_CPUFREQ:-true}" = "true" ]; then
+            apply_local_patch "$PATCH_ROOT/common/0001-cpufreq-fix-4cluster-min-limit-and-locking.patch"
+          fi
+          if [ "${OP_OPT_VM:-true}" = "true" ]; then
+            apply_local_patch "$PATCH_ROOT/common/0002-wakelock-configurable-fallback-timeout.patch"
+            apply_local_patch "$PATCH_ROOT/common/0004-f2fs-balanced-urgent-gc-sleep.patch"
+          fi
+          if [ "${OP_OPT_FS:-true}" = "true" ]; then
+            apply_local_patch "$PATCH_ROOT/common/0003-jbd2-safe-mobile-commit-age.patch"
+          fi
+          if [ "${OP_OPT_NET:-true}" = "true" ]; then
+            apply_local_patch "$PATCH_ROOT/common/0005-net-sock-balanced-sk-mem-packets.patch"
+            if [ "${OP_BBR:-true}" = "false" ] && [ "${OP_BBR3:-true}" = "false" ]; then
+              for pf in "$PATCH_ROOT/common-nobbr"/*.patch; do
+                apply_local_patch "$pf"
+              done
+            fi
+          fi
+        fi
+
+        # Apply any additional custom common patches beyond the numbered 0001-0005 set
+        for pf in "$PATCH_ROOT/common"/*.patch; do
+          [ -f "$pf" ] || continue
+          base="$(basename "$pf")"
+          case "$base" in
+            0001-*|0002-*|0003-*|0004-*|0005-*) continue ;;
+          esac
+          apply_local_patch "$pf"
+        done
+
+        # Per-SoC silicon tier patches
+        if [ -d "$PATCH_ROOT/soc/${OP_SOC_TIER}" ]; then
+          for pf in "$PATCH_ROOT/soc/${OP_SOC_TIER}"/*.patch; do
+            [ -f "$pf" ] || continue
+            base="$(basename "$pf")"
+            if [[ "$base" == *cache-hot-buddy* ]] && { [ "${OP_OPT:-true}" != "true" ] || [ "${OP_OPT_VM:-true}" != "true" ]; }; then
+              echo "⏭️ Skipping $base (opt.vm=false)"
+              continue
+            fi
+            apply_local_patch "$pf"
+          done
+          if [ -d "$PATCH_ROOT/soc/${OP_SOC_TIER}/${KERNEL_VERSION}" ]; then
+            for pf in "$PATCH_ROOT/soc/${OP_SOC_TIER}/${KERNEL_VERSION}"/*.patch; do
+              [ -f "$pf" ] || continue
+              base="$(basename "$pf")"
+              if [[ "$base" == *migration-cost* ]] && { [ "${OP_OPT:-true}" != "true" ] || [ "${OP_OPT_FAIR:-true}" != "true" ]; }; then
+                echo "⏭️ Skipping $base (opt.fair=false)"
+                continue
+              fi
+              apply_local_patch "$pf"
+            done
+          fi
+        fi
+
+        # Optional KMI-specific and branch-specific local patches
+        for dir in "$PATCH_ROOT/kmi/${GKI_KEY}" "$PATCH_ROOT/branch/${SOC_BRANCH}"; do
+          [ -d "$dir" ] || continue
+          for pf in "$dir"/*.patch; do
+            apply_local_patch "$pf"
+          done
+        done
+
+        echo "LOCAL_PATCHES_APPLIED=${#APPLIED_LIST[@]}" >> "$GITHUB_ENV"
+        echo "✅ Applied ${#APPLIED_LIST[@]} local hardening/SoC patch(es) for tier=${OP_SOC_TIER}"
+        echo "::endgroup::"
+
     - name: Apply NTSync Patch
       shell: bash
       if: ${{ env.OP_NTSYNC == 'true' }}
@@ -2016,6 +2138,9 @@ runs:
         echo "Add BBR"
         "$COMMON_KERNEL_FOLDER/scripts/config" --file "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" -e TCP_CONG_ADVANCED
         "$COMMON_KERNEL_FOLDER/scripts/config" --file "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" -e TCP_CONG_BBR
+        if [ "${OP_BBR3:-false}" != "true" ]; then
+          "$COMMON_KERNEL_FOLDER/scripts/config" --file "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" -d DEFAULT_CUBIC -e DEFAULT_BBR --set-str DEFAULT_TCP_CONG "bbr"
+        fi
 
     - name: Apply BBRv3
       if: ${{ env.OP_BBR3 == 'true' }}
@@ -2026,6 +2151,7 @@ runs:
         cd "$COMMON_KERNEL_FOLDER"
         "$COMMON_KERNEL_FOLDER/scripts/config" --file "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" -e TCP_CONG_ADVANCED
         "$COMMON_KERNEL_FOLDER/scripts/config" --file "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" -e TCP_CONG_BBR3
+        "$COMMON_KERNEL_FOLDER/scripts/config" --file "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" -d DEFAULT_CUBIC -d DEFAULT_BBR -e DEFAULT_BBR3 --set-str DEFAULT_TCP_CONG "bbr3"
         patch -p1 < "$KERNEL_PATCHES_FOLDER/common/bbrv3/0001-net-tcp-backport-BBRv3-to-$ANDROID_VER-$KERNEL_VER.patch"
         
         if [ "${{ env.ANDROID_VER }}" = "android12" ] && [ "${{ env.KERNEL_VER }}" = "5.10" ]; then
@@ -2048,6 +2174,7 @@ runs:
         "$COMMON_KERNEL_FOLDER/scripts/config" --file "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" -e NET_SCH_CAKE
         "$COMMON_KERNEL_FOLDER/scripts/config" --file "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" -e NET_SCH_PIE
         "$COMMON_KERNEL_FOLDER/scripts/config" --file "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" -e NET_SCH_FQ_PIE
+        "$COMMON_KERNEL_FOLDER/scripts/config" --file "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" -e NET_SCH_DEFAULT -e DEFAULT_FQ_CODEL --set-str DEFAULT_NET_SCH "fq_codel"
 
     - name: Add TTL Target Support
       if: ${{ env.OP_TTL == 'true' }}
@@ -2528,7 +2655,6 @@ runs:
         make LD="$COMMON_KERNEL_FOLDER/ld-wrapper" HOSTLD="$COMMON_KERNEL_FOLDER/ld-wrapper" O="$OUT" olddefconfig
         
         KCFLAGS="$KCFLAGS -Wno-error -pipe ${KCFLAGS_EXTRA}"
-        KCPPFLAGS="$KCPPFLAGS -DCONFIG_OPTIMIZE_INLINING"
         
         echo "============================================"
         echo "🔧 Build Configuration"
@@ -2961,6 +3087,8 @@ runs:
           echo "Oplus PLC Support: ${{ env.OP_PLC }}"
           echo "USB based ADB gating support: ${{ env.OP_USBADB_GATE }}"
           echo "ADIOS I/O Scheduler: ${{ env.OP_ADIOS }}"
+          echo "SoC Silicon Tier: ${{ env.OP_SOC_TIER }}"
+          echo "Local Hardening Patches: ${{ env.LOCAL_PATCHES_APPLIED }}"
           echo ""
           echo "Image SHA256: ${{ steps.collect_stats.outputs.image_sha256 }}"
           echo "AnyKernel3 ZIP SHA256: ${{ steps.create_zip.outputs.zip_sha256 }}"
@@ -3032,6 +3160,8 @@ runs:
           echo "| **Oplus PLC Support** | ${{ env.OP_PLC }} |"
           echo "| **USB based ADB gating support** | ${{ env.OP_USBADB_GATE }} |"
           echo "| **ADIOS I/O Scheduler** | ${{ env.OP_ADIOS }} |"
+          echo "| **SoC Silicon Tier** | `${{ env.OP_SOC_TIER }}` |"
+          echo "| **Local Hardening Patches** | ${{ env.LOCAL_PATCHES_APPLIED }} |"
           
           echo ""
           echo "### 📊 Build Metrics"
