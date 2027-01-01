@@ -89,10 +89,27 @@ kmi_defaults:
     susfs: false
     bbr3: false
 branch_defaults:
+  wild/mt6789:
+    blacklist_profile: mediatek
+  wild/mt6833:
+    blacklist_profile: mediatek
+  wild/mt6835:
+    blacklist_profile: mediatek
+  wild/mt6878:
+    blacklist_profile: mediatek
   wild/mt6895:
     blacklist_profile: dimensity8000-9000
+  wild/mt6897:
+    blacklist_profile: mediatek
+  wild/mt6983:
+    blacklist_profile: dimensity8000-9000
+  wild/mt6989:
+    blacklist_profile: mediatek
   wild/mt6991:
     zyc_compiler: ''
+    blacklist_profile: mediatek
+  wild/mt6993:
+    blacklist_profile: mediatek
   wild/sm8475:
     plc: true
   wild/sm8550:
@@ -105,7 +122,8 @@ branch_defaults:
     blacklist_profile: canoe
 blacklist_profiles:
   common: kernelsu,oplus_security_guard,oplus_qr_scan,oplus_score,oplus_vip_task,oplus_dns_cache,oplus_network_linkpower_module,oplus_data_module,oplus_secure_harden,oplus_security_keventupload,oplus_secure_guard_new,oplus_secure_guard,coresight_tpda,coresight_tgu,coresight_trace_noc,coresight_cti,coresight_qmi,coresight_dummy,coresight_remote_etm,coresight_tpdm,coresight_uetm,coresight_stm,coresight_tmc_sec,f_fs_ipc_log,qcom_iommu_debug,qti_battery_debug,rdbg,stm_heartbeat,stm_p_ost,stm_core,stm_ftrace,stm_console,spmi_pmic_arb_debug
-  dimensity8000-9000: kernelsu,oplus_qr_scan,oplus_score,oplus_vip_task,oplus_dns_cache,oplus_network_linkpower_module,oplus_data_module,oplus_secure_guard_new,oplus_secure_guard,coresight_tpda,coresight_tgu,coresight_trace_noc,coresight_cti,coresight_qmi,coresight_dummy,coresight_remote_etm,coresight_tpdm,coresight_uetm,coresight_stm,coresight_tmc_sec,f_fs_ipc_log,qcom_iommu_debug,qti_battery_debug,rdbg,stm_heartbeat,stm_p_ost,stm_core,stm_ftrace,stm_console,spmi_pmic_arb_debug
+  dimensity8000-9000: kernelsu,oplus_qr_scan,oplus_score,oplus_vip_task,oplus_dns_cache,oplus_network_linkpower_module,oplus_data_module,oplus_secure_guard_new,oplus_secure_guard
+  mediatek: kernelsu,oplus_security_guard,oplus_qr_scan,oplus_score,oplus_vip_task,oplus_dns_cache,oplus_network_linkpower_module,oplus_data_module,oplus_secure_harden,oplus_security_keventupload,oplus_secure_guard_new,oplus_secure_guard
   canoe: kernelsu,oplus_security_guard,oplus_qr_scan,oplus_score,oplus_vip_task,oplus_dns_cache,oplus_network_linkpower_module,oplus_data_module,oplus_secure_harden,oplus_security_keventupload,oplus_secure_guard_new,oplus_secure_guard,coresight_tpda,coresight_tgu,coresight_trace_noc,coresight_cti,coresight_qmi,coresight_dummy,coresight_remote_etm,coresight_tpdm,coresight_uetm,coresight_stm,coresight_tmc_sec,f_fs_ipc_log,qti_battery_debug,rdbg,stm_heartbeat,stm_p_ost,stm_core,stm_ftrace,stm_console,spmi_pmic_arb_debug
 devices:
 - model: OP-ACE
@@ -122,7 +140,6 @@ devices:
   android_version: android12
   kernel_version: '5.10'
   os_version: A14
-  blacklist_profile: dimensity8000-9000
 - model: OP-ACE-3-PRO
   soc: pineapple
   branch: wild/sm8650
@@ -147,7 +164,6 @@ devices:
   android_version: android12
   kernel_version: '5.10'
   os_version: A14
-  blacklist_profile: dimensity8000-9000
 - model: OP-PAD-GO
   soc: helio_g99
   branch: wild/mt6789
@@ -162,7 +178,6 @@ devices:
   android_version: android12
   kernel_version: '5.10'
   os_version: A14
-  blacklist_profile: dimensity8000-9000
 - model: OP-PAD-PRO
   soc: pineapple
   branch: wild/sm8650
@@ -262,7 +277,6 @@ devices:
   android_version: android12
   kernel_version: '5.10'
   os_version: A15
-  blacklist_profile: dimensity8000-9000
 - model: OP-ACE-2V-5.10.209
   soc: dimensity9000
   branch: wild/mt6983
@@ -270,7 +284,6 @@ devices:
   android_version: android12
   kernel_version: '5.10'
   os_version: A15
-  blacklist_profile: dimensity8000-9000
 - model: OP-ACE-3
   soc: kalama
   branch: wild/sm8550
@@ -414,7 +427,6 @@ devices:
   android_version: android12
   kernel_version: '5.10'
   os_version: A15
-  blacklist_profile: dimensity8000-9000
 - model: OP-NORD-3-5.10.209
   soc: dimensity9000
   branch: wild/mt6983
@@ -422,7 +434,6 @@ devices:
   android_version: android12
   kernel_version: '5.10'
   os_version: A15
-  blacklist_profile: dimensity8000-9000
 - model: OP-NORD-4
   soc: pineapple
   branch: wild/sm7675
@@ -581,7 +592,6 @@ devices:
   android_version: android12
   kernel_version: '5.10'
   os_version: A15
-  blacklist_profile: dimensity8000-9000
 - model: OP-PAD-MT6983-5.10.209
   soc: dimensity9000
   branch: wild/mt6983
@@ -589,7 +599,6 @@ devices:
   android_version: android12
   kernel_version: '5.10'
   os_version: A15
-  blacklist_profile: dimensity8000-9000
 - model: OP-PAD-PRO
   soc: pineapple
   branch: wild/sm8650
@@ -800,8 +809,6 @@ devices:
   android_version: android12
   kernel_version: '5.10'
   os_version: A16
-  overrides:
-    blacklist_modules: kernelsu,oplus_qr_scan,oplus_score,oplus_vip_task,oplus_dns_cache,oplus_network_linkpower_module,oplus_data_module,,oplus_secure_guard_new,oplus_secure_guard,coresight_tpda,coresight_tgu,coresight_trace_noc,coresight_cti,coresight_qmi,coresight_dummy,coresight_remote_etm,coresight_tpdm,coresight_uetm,coresight_stm,coresight_tmc_sec,f_fs_ipc_log,qcom_iommu_debug,qti_battery_debug,rdbg,stm_heartbeat,stm_p_ost,stm_core,stm_ftrace,stm_console,spmi_pmic_arb_debug
 - model: OP-ACE-3
   soc: kalama
   branch: wild/sm8550
@@ -962,7 +969,6 @@ devices:
   android_version: android12
   kernel_version: '5.10'
   os_version: A16
-  blacklist_profile: dimensity8000-9000
 - model: OP-NORD-4
   soc: pineapple
   branch: wild/sm7675
@@ -1170,7 +1176,6 @@ devices:
   android_version: android12
   kernel_version: '5.10'
   os_version: A16
-  blacklist_profile: dimensity8000-9000
 - model: OP-PAD-PRO
   soc: pineapple
   branch: wild/sm8650
