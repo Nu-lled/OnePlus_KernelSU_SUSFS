@@ -34,6 +34,11 @@ on:
           - android13-5.15
           - android12-5.10
         default: A14+15+16+17
+      custom_models:
+        description: 'Optional comma-separated models to build (e.g. OP13 or OP13@A16,OP12@A16). Filters op_model selection when set.'
+        required: false
+        type: string
+        default: ''
       ksu_options:
         description: 'Enter KernelSU build json'
         required: true
@@ -220,7 +225,50 @@ jobs:
               ;;
           esac
           
-          filtered=$(jq -c "$jq_filter" matrix.json)
+          custom_models_raw='${{ github.event.inputs.custom_models }}'
+          if [ -n "$custom_models_raw" ]; then
+            echo "🎯 Custom model filter enabled: $custom_models_raw"
+            if [ "$input" = "CANARY" ]; then
+              jq -s '.' configs/*/*.json > matrix.json
+              jq_filter="."
+            fi
+            jq -c "$jq_filter" matrix.json > custom_filter_in.json
+            filtered=$(CUSTOM_MODELS="$custom_models_raw" python3 - <<'PYEOF'
+          import json, os, sys
+          devices = json.load(open("custom_filter_in.json"))
+          raw = os.environ["CUSTOM_MODELS"]
+          specs = [s.strip() for s in raw.split(",") if s.strip()]
+          if not specs:
+              print(json.dumps(devices))
+              sys.exit(0)
+          selected = []
+          seen = set()
+          missing = []
+          for spec in specs:
+              if "@" in spec:
+                  model, osv = spec.split("@", 1)
+                  model, osv = model.strip(), osv.strip().upper()
+                  hits = [d for d in devices if d.get("model") == model and d.get("os_version", "").upper() == osv]
+              else:
+                  model = spec
+                  hits = [d for d in devices if d.get("model") == model]
+              if not hits:
+                  missing.append(spec)
+              for d in hits:
+                  key = (d.get("os_version"), d.get("model"))
+                  if key not in seen:
+                      seen.add(key)
+                      selected.append(d)
+          if missing:
+              sys.stderr.write(f"::error::custom_models entry(ies) not found in filtered set: {', '.join(missing)}\n")
+              sys.exit(1)
+          print(json.dumps(selected))
+          PYEOF
+            )
+            rm -f custom_filter_in.json
+          else
+            filtered=$(jq -c "$jq_filter" matrix.json)
+          fi
           count=$(jq 'length' <<<"$filtered")
           
           filtered=$(echo "$filtered" | jq '
@@ -546,7 +594,7 @@ jobs:
             cat << 'EOF'
           ## 🎯 Build Plan
           
-          **Target:** ${{ inputs.op_model }}  
+          **Target:** ${{ inputs.op_model }}${{ inputs.custom_models != '' && format(' (custom: `{0}`)', inputs.custom_models) || '' }}  
           **Devices:** ${{ steps.set-matrix.outputs.count }}  
           
           **Configuration:**
@@ -667,25 +715,23 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Download KSUN Manager
-        uses: nullptr-t-oss/composite_actions/fetch_ksu_manager@14d7b868c21523a6bbb87efc0fae481c2fc7ae48
+        uses: nullptr-t-oss/composite_actions/fetch_ksu_manager@345c7dbc43a7efb9307f2f7193820c02a9a9e85f
         if: ${{ fromJSON(needs.set-op-model.outputs.ksu_options_normalized)[0].type == 'KSUN' }}
         with:
           ksu-type: ksun
           dist-dir: ./manager-apks
           simplified-file-name: false
-          fallback-to-latest: false
           commit-hash: ${{ needs.set-op-model.outputs.ksu_resolved_hash }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
         continue-on-error: true
 
       - name: Download KSU Manager
-        uses: nullptr-t-oss/composite_actions/fetch_ksu_manager@14d7b868c21523a6bbb87efc0fae481c2fc7ae48
+        uses: nullptr-t-oss/composite_actions/fetch_ksu_manager@345c7dbc43a7efb9307f2f7193820c02a9a9e85f
         if: ${{ fromJSON(needs.set-op-model.outputs.ksu_options_normalized)[0].type == 'KSU' }}
         with:
           ksu-type: ksu
           dist-dir: ./manager-apks
           simplified-file-name: false
-          fallback-to-latest: false
           commit-hash: ${{ needs.set-op-model.outputs.ksu_resolved_hash }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
         continue-on-error: true
