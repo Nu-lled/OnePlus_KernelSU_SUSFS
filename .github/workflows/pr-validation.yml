@@ -91,3 +91,24 @@ jobs:
           PYEOF
       - name: Compile all Python scripts
         run: python3 -m compileall -q scripts
+      - name: Validate local patches and KernelSU module scripts
+        run: |
+          set -euo pipefail
+          python3 - <<'PYEOF'
+          import glob, pathlib, sys
+          patches = sorted(glob.glob('patches/**/*.patch', recursive=True))
+          for pf in patches:
+              raw = pathlib.Path(pf).read_bytes()
+              if b'\r\n' in raw:
+                  sys.exit(f'CRLF line endings found in {pf}')
+              text = raw.decode('utf-8')
+              if '--- ' not in text or '+++ ' not in text or '@@ ' not in text:
+                  sys.exit(f'Invalid unified diff structure in {pf}')
+              print(f'PATCH OK: {pf}')
+          PYEOF
+          if [ -d ksu-module ]; then
+            while IFS= read -r -d '' shfile; do
+              sh -n "$shfile"
+              echo "SH OK: $shfile"
+            done < <(find ksu-module -type f -name '*.sh' -print0)
+          fi
