@@ -138,10 +138,11 @@ runs:
         echo '${{ inputs.op_config_json }}' > /tmp/config.json
         jq -r 'to_entries[] | select(.key != "opt") | "OP_\(.key | ascii_upcase)=\(.value)"' /tmp/config.json >> "$GITHUB_ENV"
         # opt may be bool (all groups) or object {group: bool}; emit master OP_OPT (any group on)
-        # plus one OP_OPT_<GROUP> per subkey. Missing subkeys default to true (legacy opt:true behaviour).
+        # plus one OP_OPT_<GROUP> per subkey. Missing subkeys default to true EXCEPT force_schedutil
+        # which defaults to false so SCX / Oplus HMBird / custom governors remain selectable.
         jq -r '. as $c
           | (["lib", "vm", "net", "fs", "cpufreq", "misc", "silence", "schedutil", "fair", "force_schedutil", "rcu_unbound", "kernfs_stackbuf"]
-             | map(. as $f | {($f): (if ($c.opt | type) == "object" then (if $c.opt[$f] == null then true else $c.opt[$f] end) elif $c.opt == false then false else true end)})
+             | map(. as $f | {($f): (if $f == "force_schedutil" then false elif ($c.opt | type) == "object" then (if $c.opt[$f] == null then true else $c.opt[$f] end) elif $c.opt == false then false else true end)})
              | add) as $flags
           | "OP_OPT=\($flags | to_entries | map(.value) | any)",
             ($flags | to_entries[] | "OP_OPT_\(.key | ascii_upcase)=\(.value)")' /tmp/config.json >> "$GITHUB_ENV"
@@ -484,6 +485,16 @@ runs:
             ;;
         esac
         echo "OP_SOC_TIER=$OP_SOC_TIER" >> "$GITHUB_ENV"
+        case "$OP_SOC_TIER" in
+          oryon_2cluster|mtk_allbig)
+            OP_RT_UCLAMP_FLOOR="384"
+            ;;
+          *)
+            OP_RT_UCLAMP_FLOOR="512"
+            ;;
+        esac
+        echo "OP_RT_UCLAMP_FLOOR=$OP_RT_UCLAMP_FLOOR" >> "$GITHUB_ENV"
+        echo "OP_MTUNE_USED=generic" >> "$GITHUB_ENV"
         echo "LOCAL_PATCHES_APPLIED=0" >> "$GITHUB_ENV"
         
         DEBUG_ZIP_NAME="debug_${OP_MODEL}_${OP_OS_VERSION}.zip"
@@ -1887,7 +1898,7 @@ runs:
           echo "⏭️ Skipping Sultan fair optimizations (opt.fair=false)"
         fi
 
-        if [ "${OP_OPT_FORCE_SCHEDUTIL:-true}" = "true" ]; then
+        if [ "${OP_OPT_FORCE_SCHEDUTIL:-false}" = "true" ]; then
           echo "Patching cpufreq force schedutil (cpufreq_force_schedutil_$KERNEL_VERSION)"
           GOVERNOR_PATCH=""
           for candidate in "$KERNEL_PATCHES_FOLDER/common/cpufreq_force_schedutil_$KERNEL_VERSION.patch" "$KERNEL_PATCHES_FOLDER"/common/cpufreq_force_schedutil_"$KERNEL_VERSION"_*.patch; do
@@ -1971,6 +1982,30 @@ runs:
           APPLIED_LIST+=("$(basename "$pf")")
         }
 
+        apply_optional_local_patch() {
+          local pf="$1"
+          [ -f "$pf" ] || return 0
+          if patch -p1 --dry-run -s < "$pf" >/dev/null 2>&1; then
+            apply_local_patch "$pf"
+          else
+            echo "⏭️ Skipping ${pf#$PATCH_ROOT/} (not applicable to $KERNEL_VERSION)"
+          fi
+        }
+
+        apply_first_matching_patch() {
+          local dir="$1"
+          [ -d "$dir" ] || return 0
+          local pf
+          for pf in "$dir"/*.patch; do
+            [ -f "$pf" ] || continue
+            if patch -p1 --dry-run -s < "$pf" >/dev/null 2>&1; then
+              apply_local_patch "$pf"
+              return 0
+            fi
+          done
+          echo "⏭️ No matching patch in ${dir#$PATCH_ROOT/} for $KERNEL_VERSION"
+        }
+
         if [ "${OP_OPT:-true}" = "true" ]; then
           if [ "${OP_OPT_CPUFREQ:-true}" = "true" ]; then
             apply_local_patch "$PATCH_ROOT/common/0001-cpufreq-fix-4cluster-min-limit-and-locking.patch"
@@ -1992,12 +2027,22 @@ runs:
           fi
         fi
 
-        # Apply any additional custom common patches beyond the numbered 0001-0005 set
+        # Universal ABI-safe fork patches (independent of OP_OPT)
+        apply_local_patch "$PATCH_ROOT/common/0006-net-tcp-mobile-race-to-sleep-defaults.patch"
+        apply_local_patch "$PATCH_ROOT/common/0007-pm-wakeup-abi-safe-boeffla-wakelock-blocker.patch"
+        apply_first_matching_patch "$PATCH_ROOT/common-tfo"
+        apply_optional_local_patch "$PATCH_ROOT/common/0008-mm-mglru-default-min-ttl-1000ms.patch"
+        apply_optional_local_patch "$PATCH_ROOT/common/0009-fs-erofs-nowarn-opportunistic-alloc.patch"
+
+        # Per-SoC RT task uclamp floor (384 for flagship Oryon/MTK all-big, 512 for other tiers)
+        apply_first_matching_patch "$PATCH_ROOT/rt-uclamp/${OP_RT_UCLAMP_FLOOR:-512}"
+
+        # Apply any additional custom common patches beyond the numbered 0001-0009 set
         for pf in "$PATCH_ROOT/common"/*.patch; do
           [ -f "$pf" ] || continue
           base="$(basename "$pf")"
           case "$base" in
-            0001-*|0002-*|0003-*|0004-*|0005-*) continue ;;
+            0001-*|0002-*|0003-*|0004-*|0005-*|0006-*|0007-*|0008-*|0009-*) continue ;;
           esac
           apply_local_patch "$pf"
         done
@@ -2174,7 +2219,11 @@ runs:
         "$COMMON_KERNEL_FOLDER/scripts/config" --file "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" -e NET_SCH_CAKE
         "$COMMON_KERNEL_FOLDER/scripts/config" --file "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" -e NET_SCH_PIE
         "$COMMON_KERNEL_FOLDER/scripts/config" --file "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" -e NET_SCH_FQ_PIE
-        "$COMMON_KERNEL_FOLDER/scripts/config" --file "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" -e NET_SCH_DEFAULT -e DEFAULT_FQ_CODEL --set-str DEFAULT_NET_SCH "fq_codel"
+        if [ "${OP_BBR3:-false}" = "true" ] || [ "${OP_BBR:-false}" = "true" ]; then
+          "$COMMON_KERNEL_FOLDER/scripts/config" --file "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" -e NET_SCH_DEFAULT -d DEFAULT_FQ_CODEL -e DEFAULT_FQ --set-str DEFAULT_NET_SCH "fq"
+        else
+          "$COMMON_KERNEL_FOLDER/scripts/config" --file "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" -e NET_SCH_DEFAULT -d DEFAULT_FQ -e DEFAULT_FQ_CODEL --set-str DEFAULT_NET_SCH "fq_codel"
+        fi
 
     - name: Add TTL Target Support
       if: ${{ env.OP_TTL == 'true' }}
@@ -2350,6 +2399,43 @@ runs:
         "$COMMON_KERNEL_FOLDER/scripts/config" --file "$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig" -e MQ_IOSCHED_DEFAULT_ADIOS
 
         echo "✅ ADIOS I/O Scheduler applied"
+        echo "::endgroup::"
+
+    - name: Enable Battery, Quiet Logging, ZRAM & Power-User Configs
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "::group::Enable Battery, Quiet Logging, ZRAM & Power-User Configs"
+        CFG="$COMMON_KERNEL_FOLDER/arch/arm64/configs/gki_defconfig"
+        SC="$COMMON_KERNEL_FOLDER/scripts/config"
+
+        # Idle & screen-on battery efficiency (100% GKI ABI-safe)
+        "$SC" --file "$CFG" -e WQ_POWER_EFFICIENT_DEFAULT
+        "$SC" --file "$CFG" -e RCU_LAZY -d RCU_LAZY_DEFAULT_OFF
+
+        # Quiet console logging & disable non-ABI heavy debug tracers/watchdogs
+        # (NEVER disables TRACEPOINTS, DEBUG_FS, AUDIT, or SCHEDSTATS to preserve GKI KMI/ABI)
+        "$SC" --file "$CFG" --set-val CONSOLE_LOGLEVEL_DEFAULT 3 --set-val MESSAGE_LOGLEVEL_DEFAULT 4
+        "$SC" --file "$CFG" -d DETECT_HUNG_TASK -d SOFTLOCKUP_DETECTOR -d FTRACE_SYSCALLS -d STACK_TRACER -d BLK_DEV_IO_TRACE
+
+        # ZRAM ZSTD compression, writeback & memory tracking (preserves GKI y/m ZRAM mode)
+        "$SC" --file "$CFG" -e CRYPTO_ZSTD -e ZSTD_COMPRESS -e ZSTD_DECOMPRESS
+        "$SC" --file "$CFG" -e ZRAM_BACKEND_ZSTD -e ZRAM_WRITEBACK -e ZRAM_MEMORY_TRACKING
+
+        # Native WireGuard & full nftables + TPROXY transparent proxy support
+        "$SC" --file "$CFG" -e WIREGUARD
+        "$SC" --file "$CFG" -e NF_TABLES -e NF_TABLES_INET -e NF_TABLES_IPV4 -e NF_TABLES_IPV6
+        "$SC" --file "$CFG" -e NFT_CT -e NFT_NAT -e NFT_MASQ -e NFT_REDIR -e NFT_TPROXY -e NFT_SOCKET
+        "$SC" --file "$CFG" -e NFT_FIB_IPV4 -e NFT_FIB_IPV6 -e NFT_REJECT -e NFT_COMPAT
+        "$SC" --file "$CFG" -e NETFILTER_XT_TARGET_TPROXY -e NETFILTER_XT_MATCH_SOCKET -e NETFILTER_XT_MATCH_QUOTA
+        "$SC" --file "$CFG" -e NF_TPROXY_IPV4 -e NF_TPROXY_IPV6
+
+        # External filesystems (NTFS3, exFAT, CIFS/SMB) & USB gadgets / Ethernet / gamepads
+        "$SC" --file "$CFG" -e NTFS3_FS -e NTFS3_LZX_XPRESS -e EXFAT_FS -e CIFS -e CIFS_ALLOW_INSECURE_LEGACY
+        "$SC" --file "$CFG" -e USB_CONFIGFS_F_HID -e USB_CONFIGFS_MASS_STORAGE
+        "$SC" --file "$CFG" -e USB_NET_DRIVERS -e USB_USBNET -e USB_NET_AX88179_178A -e USB_NET_CDCETHER -e USB_RTL8152
+        "$SC" --file "$CFG" -e HID_SONY -e SONY_FF -e HID_PLAYSTATION -e PLAYSTATION_FF -e HID_NINTENDO -e JOYSTICK_XPAD
+        echo "✅ Battery, Quiet Logging, ZRAM & Power-User configs enabled"
         echo "::endgroup::"
 
     - name: Add Build based configs
@@ -2654,6 +2740,27 @@ runs:
         
         make LD="$COMMON_KERNEL_FOLDER/ld-wrapper" HOSTLD="$COMMON_KERNEL_FOLDER/ld-wrapper" O="$OUT" olddefconfig
         
+        MTUNE_CANDIDATES=""
+        case "${OP_SOC_TIER:-generic}" in
+          oryon_2cluster) MTUNE_CANDIDATES="oryon-1 cortex-x4 cortex-a78" ;;
+          mtk_allbig)     MTUNE_CANDIDATES="cortex-x4 cortex-a720 cortex-a78" ;;
+          qcom_4cluster)  MTUNE_CANDIDATES="cortex-x4 cortex-x3 cortex-a78" ;;
+          qcom_3cluster)  MTUNE_CANDIDATES="cortex-x2 cortex-a78 cortex-a76" ;;
+          qcom_2cluster|mtk_biglittle) MTUNE_CANDIDATES="cortex-a78 cortex-a76 cortex-a55" ;;
+          *)              MTUNE_CANDIDATES="cortex-a78 cortex-a76" ;;
+        esac
+        SELECTED_MTUNE=""
+        for _cand in $MTUNE_CANDIDATES; do
+          if echo 'int k_mtune_probe(void){return 0;}' | clang --target=aarch64-linux-gnu "-mtune=${_cand}" -c -x c - -o /dev/null 2>/dev/null; then
+            SELECTED_MTUNE="$_cand"
+            break
+          fi
+        done
+        if [ -n "$SELECTED_MTUNE" ]; then
+          KCFLAGS_EXTRA="${KCFLAGS_EXTRA} -mtune=${SELECTED_MTUNE}"
+          echo "OP_MTUNE_USED=$SELECTED_MTUNE" >> "$GITHUB_ENV"
+          echo "🎯 Selected per-SoC pipeline tuning: -mtune=$SELECTED_MTUNE (tier=${OP_SOC_TIER:-generic})"
+        fi
         KCFLAGS="$KCFLAGS -Wno-error -pipe ${KCFLAGS_EXTRA}"
         
         echo "============================================"
@@ -3088,6 +3195,9 @@ runs:
           echo "USB based ADB gating support: ${{ env.OP_USBADB_GATE }}"
           echo "ADIOS I/O Scheduler: ${{ env.OP_ADIOS }}"
           echo "SoC Silicon Tier: ${{ env.OP_SOC_TIER }}"
+          echo "RT UCLAMP Floor: ${{ env.OP_RT_UCLAMP_FLOOR }}"
+          echo "Compiler Pipeline Tune: -mtune=${{ env.OP_MTUNE_USED }}"
+          echo "Force Schedutil Lock: ${{ env.OP_OPT_FORCE_SCHEDUTIL }} (SCX-ready when false)"
           echo "Local Hardening Patches: ${{ env.LOCAL_PATCHES_APPLIED }}"
           echo ""
           echo "Image SHA256: ${{ steps.collect_stats.outputs.image_sha256 }}"
@@ -3161,6 +3271,9 @@ runs:
           echo "| **USB based ADB gating support** | ${{ env.OP_USBADB_GATE }} |"
           echo "| **ADIOS I/O Scheduler** | ${{ env.OP_ADIOS }} |"
           echo "| **SoC Silicon Tier** | `${{ env.OP_SOC_TIER }}` |"
+          echo "| **RT UCLAMP Floor** | `${{ env.OP_RT_UCLAMP_FLOOR }}` |"
+          echo "| **Compiler Pipeline Tune** | `-mtune=${{ env.OP_MTUNE_USED }}` |"
+          echo "| **Force Schedutil Lock** | `${{ env.OP_OPT_FORCE_SCHEDUTIL }}` (SCX-ready when `false`) |"
           echo "| **Local Hardening Patches** | ${{ env.LOCAL_PATCHES_APPLIED }} |"
           
           echo ""
