@@ -1,0 +1,28 @@
+From: Nu-lled <fork-hardening@users.noreply.github.com>
+Subject: [PATCH] jbd2: tune default max commit age to 10s for mobile safety
+
+Upstream increase_ext4_default_commit_age.patch raises
+JBD2_DEFAULT_MAX_COMMIT_AGE from 5s to 30s (a desktop/Clear Linux tweak).
+On mobile devices where /metadata and /persist still use ext4/jbd2,
+a 30s commit window triples crash/hard-reboot data-loss exposure.
+
+Set JBD2_DEFAULT_MAX_COMMIT_AGE to 10s: preserves 2x write batching
+over stock 5s while cutting the crash exposure window by 3x.
+
+ABI-safe: compile-time constant macro only.
+---
+ include/linux/jbd2.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/include/linux/jbd2.h b/include/linux/jbd2.h
+--- a/include/linux/jbd2.h
++++ b/include/linux/jbd2.h
+@@ -45,7 +45,7 @@
+ /*
+  * The default maximum commit age, in seconds.
+  */
+-#define JBD2_DEFAULT_MAX_COMMIT_AGE 30
++#define JBD2_DEFAULT_MAX_COMMIT_AGE 10
+ 
+ #ifdef CONFIG_JBD2_DEBUG
+ /*

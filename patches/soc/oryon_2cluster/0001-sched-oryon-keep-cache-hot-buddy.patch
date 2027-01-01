@@ -1,0 +1,27 @@
+From: Nu-lled <fork-hardening@users.noreply.github.com>
+Subject: [PATCH] sched/fair: preserve CACHE_HOT_BUDDY on Oryon dual-L2 topology
+
+Qualcomm Oryon 2-cluster SoCs (SM8750, SM8850, SM8845, SM8975) do NOT
+use an ARM DynamIQ Shared Unit (DSU) with a shared L3 cache; instead,
+each cluster has its own 12 MB shared L2 cache.
+
+Upstream disable_cache_hot_buddy.patch disables CACHE_HOT_BUDDY based on
+ARM DSU L3 sharing. Keep CACHE_HOT_BUDDY enabled on Oryon 2-cluster SoCs
+so hot waker/wakee buddies stay inside the same 12 MB L2 cluster instead
+of incurring cross-cluster SLC/DDR refills and waking Oryon-P cores.
+
+ABI-safe: scheduler feature flag default only.
+---
+ kernel/sched/features.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/kernel/sched/features.h b/kernel/sched/features.h
+--- a/kernel/sched/features.h
++++ b/kernel/sched/features.h
+@@ -19,5 +19,5 @@
+  * Consider buddies to be cache hot, decreases the likeliness of a
+  * cache buddy being migrated away, increases cache locality.
+  */
+-SCHED_FEAT(CACHE_HOT_BUDDY, false)
++SCHED_FEAT(CACHE_HOT_BUDDY, true)
+ 

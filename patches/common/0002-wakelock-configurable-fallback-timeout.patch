@@ -1,0 +1,52 @@
+From: Nu-lled <fork-hardening@users.noreply.github.com>
+Subject: [PATCH] PM / wakelock: make global fallback timeout runtime-configurable
+
+Upstream add_timeout_wakelocks_globally.patch unconditionally replaces
+__pm_stay_awake(wl->ws) with a 500 ms timeout for every userspace
+wakelock written without an explicit timeout (including Android
+PowerManagerService PARTIAL_WAKE_LOCKs for audio, VoIP, navigation,
+downloads, and alarms).
+
+Keep the fallback timeout capability intact, but expose it via
+/sys/module/wakelock/parameters/wakelock_fallback_timeout_ms (default 0,
+preserving standard __pm_stay_awake semantics for maximum stability while
+allowing optional runtime timeout enforcement).
+
+ABI-safe: adds a static parameter in kernel/power/wakelock.c only.
+---
+ kernel/power/wakelock.c | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/kernel/power/wakelock.c b/kernel/power/wakelock.c
+--- a/kernel/power/wakelock.c
++++ b/kernel/power/wakelock.c
+@@ -16,10 +16,15 @@
+ #include <linux/list.h>
+ #include <linux/rbtree.h>
+ #include <linux/slab.h>
+ #include <linux/workqueue.h>
++#include <linux/moduleparam.h>
+ 
+ #include "power.h"
+ 
++static unsigned int wakelock_fallback_timeout_ms;
++module_param(wakelock_fallback_timeout_ms, uint, 0644);
++MODULE_PARM_DESC(wakelock_fallback_timeout_ms,
++		 "Optional timeout (ms) for indefinite userspace wakelocks (0 = disabled)");
+ static DEFINE_MUTEX(wakelocks_lock);
+ 
+ struct wakelock {
+@@ -241,7 +246,12 @@ int pm_wake_lock(const char *buf)
+ 		do_div(timeout_ms, NSEC_PER_MSEC);
+ 		__pm_wakeup_event(wl->ws, timeout_ms);
+ 	} else {
+-		__pm_wakeup_event(wl->ws, 500);
++		unsigned int fallback_ms = READ_ONCE(wakelock_fallback_timeout_ms);
++
++		if (fallback_ms)
++			__pm_wakeup_event(wl->ws, fallback_ms);
++		else
++			__pm_stay_awake(wl->ws);
+ 	}
+ 
+ 	wakelocks_lru_most_recent(wl);

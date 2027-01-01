@@ -1,0 +1,29 @@
+From: Nu-lled <fork-hardening@users.noreply.github.com>
+Subject: [PATCH] sched/fair: set 250us migration cost for Oryon dual-L2 (6.6)
+
+Qualcomm SM8750 (Snapdragon 8 Elite / OnePlus 13) uses a 2-cluster Oryon
+topology with 12 MB shared L2 per cluster and NO shared L3 cache.
+Setting sysctl_sched_migration_cost = 0 (an ARM DSU assumption) encourages
+unnecessary cross-cluster migrations that miss the 12 MB L2 and wake
+Oryon-P cores prematurely.
+
+Use 250000 ns (250 us — half of Linux default 500 us) to preserve burst
+responsiveness while protecting 12 MB cluster L2 locality and battery life.
+
+ABI-safe: initial value of existing variable only.
+---
+ kernel/sched/fair.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -106,7 +106,7 @@ static unsigned int normalized_sysctl_sched_base_slice	= 700000ULL;
+  */
+ unsigned int sysctl_sched_child_runs_first __read_mostly;
+ 
+-const_debug unsigned int sysctl_sched_migration_cost	= 0UL;
++const_debug unsigned int sysctl_sched_migration_cost	= 250000UL;
+ 
+ int sched_thermal_decay_shift;
+ static int __init setup_sched_thermal_decay_shift(char *str)

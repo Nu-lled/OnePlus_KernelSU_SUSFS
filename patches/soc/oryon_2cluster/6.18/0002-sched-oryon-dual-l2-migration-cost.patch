@@ -1,0 +1,23 @@
+From: Nu-lled <fork-hardening@users.noreply.github.com>
+Subject: [PATCH] sched/fair: set 250us migration cost for Oryon dual-L2 (6.18)
+
+Qualcomm SM8975 (Oryon 2-cluster, dual L2, no ARM DSU L3): restore a
+cache-aware 250000 ns (250 us) migration cost after fair_6.18.patch.
+
+ABI-safe: initial value of existing variable only.
+---
+ kernel/sched/fair.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -107,7 +107,7 @@ static unsigned int normalized_sysctl_sched_base_slice	= 700000ULL;
+  */
+ unsigned int sysctl_sched_child_runs_first __read_mostly;
+ 
+-__read_mostly unsigned int sysctl_sched_migration_cost	= 0UL;
++__read_mostly unsigned int sysctl_sched_migration_cost	= 250000UL;
+ 
+ static int __init setup_sched_thermal_decay_shift(char *str)
+ {

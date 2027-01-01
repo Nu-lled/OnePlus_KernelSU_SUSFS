@@ -1,0 +1,29 @@
+From: Nu-lled <fork-hardening@users.noreply.github.com>
+Subject: [PATCH] f2fs/gc: balance urgent GC sleep time at 150ms
+
+Upstream reduce_gc_thread_sleep_time.patch drops
+DEF_GC_THREAD_URGENT_SLEEP_TIME from 500ms to 50ms (10x more frequent
+urgent GC wakeups). Android vold already lowers urgent sleep via sysfs
+during idle maintenance; 50ms under active usage causes excessive CPU
+wakeups and storage power draw.
+
+Set DEF_GC_THREAD_URGENT_SLEEP_TIME to 150ms (3.3x faster than stock
+500ms, 3x fewer wakeups than 50ms).
+
+ABI-safe: compile-time constant macro only.
+---
+ fs/f2fs/gc.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/fs/f2fs/gc.h b/fs/f2fs/gc.h
+--- a/fs/f2fs/gc.h
++++ b/fs/f2fs/gc.h
+@@ -10,7 +10,7 @@
+ 						 * whether IO subsystem is idle
+ 						 * or not
+ 						 */
+-#define DEF_GC_THREAD_URGENT_SLEEP_TIME	50	/* 50 ms */
++#define DEF_GC_THREAD_URGENT_SLEEP_TIME	150	/* 150 ms */
+ #define DEF_GC_THREAD_MIN_SLEEP_TIME	30000	/* milliseconds */
+ #define DEF_GC_THREAD_MAX_SLEEP_TIME	60000
+ #define DEF_GC_THREAD_NOGC_SLEEP_TIME	300000	/* wait 5 min */

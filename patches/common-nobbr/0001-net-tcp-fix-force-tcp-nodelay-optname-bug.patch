@@ -1,0 +1,30 @@
+From: Nu-lled <fork-hardening@users.noreply.github.com>
+Subject: [PATCH] net/ipv4/tcp: fix optname clobber in force_tcp_nodelay
+
+Upstream force_tcp_nodelay.patch sets `optname=TCP_NODELAY;` at the top
+of do_tcp_setsockopt(), which silently breaks every other SOL_TCP socket
+option (TCP_KEEPIDLE, TCP_USER_TIMEOUT, TCP_MAXSEG, TCP_CONGESTION, etc.)
+whenever BBR/BBRv3 are disabled.
+
+Instead of overwriting optname, directly enable TCP_NAGLE_OFF on the
+socket while letting the caller's real optname execute normally.
+
+ABI-safe: local statement inside do_tcp_setsockopt() only.
+---
+ net/ipv4/tcp.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/net/ipv4/tcp.c b/net/ipv4/tcp.c
+--- a/net/ipv4/tcp.c
++++ b/net/ipv4/tcp.c
+@@ -3549,8 +3549,8 @@ int do_tcp_setsockopt(struct sock *sk, int level, int optname,
+ 
+ 	sockopt_lock_sock(sk);
+ 
+-	/* Hack optname to use TCP_NODELAY for everything */
+-	optname=TCP_NODELAY;
++	/* Disable Nagle without clobbering caller's optname */
++	tcp_sk(sk)->nonagle |= TCP_NAGLE_OFF;
+ 
+ 	switch (optname) {
+ 	case TCP_MAXSEG:

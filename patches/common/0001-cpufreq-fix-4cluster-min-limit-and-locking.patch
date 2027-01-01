@@ -1,0 +1,93 @@
+From: Nu-lled <fork-hardening@users.noreply.github.com>
+Subject: [PATCH] cpufreq: fix 4-cluster min_limit overflow, add spinlock, and refresh policy
+
+Upstream re_write_limitation_scaling_min_freq.patch hardcodes
+MIN_LIMIT_STORE_COUNT to 3, uses cpumask_var_t inside a static array,
+reads/writes without synchronization, and does not refresh the policy
+after a sysfs write.
+
+4-cluster Qualcomm SoCs (SM8650, SM8550, SM8735) expose 4 cpufreq
+policies and overflow the 3-slot table. Increase MIN_LIMIT_STORE_COUNT
+to 8, store inline struct cpumask keys protected by a spinlock, and
+call refresh_frequency_limits(policy) inside store_scaling_min_freq_limit
+(policy->rwsem is already held by cpufreq sysfs store()).
+
+ABI-safe: modifies static symbols in drivers/cpufreq/cpufreq.c only.
+---
+ drivers/cpufreq/cpufreq.c | 38 +++++++++++++++++++++++++++-----------
+ 1 file changed, 27 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/cpufreq/cpufreq.c b/drivers/cpufreq/cpufreq.c
+index a0b615c..98f6b6d 100644
+--- a/drivers/cpufreq/cpufreq.c
++++ b/drivers/cpufreq/cpufreq.c
+@@ -33,35 +33,50 @@
+ 
+ static LIST_HEAD(cpufreq_policy_list);
+ 
+-#define MIN_LIMIT_STORE_COUNT 3
++#define MIN_LIMIT_STORE_COUNT 8
+ 
+ struct cpumask_uint_kv {
+-    cpumask_var_t key;
+-    unsigned int value;
++	struct cpumask key;
++	unsigned int value;
+ };
+ 
+-static struct cpumask_uint_kv cpumask_min_limit_store[MIN_LIMIT_STORE_COUNT] __read_mostly;
++static DEFINE_SPINLOCK(cpumask_min_limit_lock);
++static struct cpumask_uint_kv cpumask_min_limit_store[MIN_LIMIT_STORE_COUNT];
+ 
+-static void store_cpumask_min_limit(const cpumask_var_t key, const unsigned int value) {
++static void store_cpumask_min_limit(const struct cpumask *key, const unsigned int value)
++{
++	unsigned long flags;
+ 	int i;
++
++	spin_lock_irqsave(&cpumask_min_limit_lock, flags);
+ 	for (i = 0; i < MIN_LIMIT_STORE_COUNT; i++) {
+-		if (cpumask_equal(cpumask_min_limit_store[i].key, key) || unlikely(cpumask_empty(cpumask_min_limit_store[i].key))) {
+-			cpumask_copy(cpumask_min_limit_store[i].key, key);
++		if (cpumask_equal(&cpumask_min_limit_store[i].key, key) ||
++		    unlikely(cpumask_empty(&cpumask_min_limit_store[i].key))) {
++			cpumask_copy(&cpumask_min_limit_store[i].key, key);
+ 			cpumask_min_limit_store[i].value = value;
++			spin_unlock_irqrestore(&cpumask_min_limit_lock, flags);
+ 			return;
+ 		}
+ 	}
++	spin_unlock_irqrestore(&cpumask_min_limit_lock, flags);
+ 	pr_err("cpumask_min_limit_store is full.\n");
+ }
+ 
+-static unsigned int get_cpumask_min_limit(const cpumask_var_t key) {
++static unsigned int get_cpumask_min_limit(const struct cpumask *key)
++{
++	unsigned long flags;
++	unsigned int val = INT_MAX;
+ 	int i;
++
++	spin_lock_irqsave(&cpumask_min_limit_lock, flags);
+ 	for (i = 0; i < MIN_LIMIT_STORE_COUNT; i++) {
+-		if (cpumask_equal(cpumask_min_limit_store[i].key, key)) {
+-		    return cpumask_min_limit_store[i].value;
++		if (cpumask_equal(&cpumask_min_limit_store[i].key, key)) {
++			val = cpumask_min_limit_store[i].value;
++			break;
+ 		}
+ 	}
+-	return INT_MAX;
++	spin_unlock_irqrestore(&cpumask_min_limit_lock, flags);
++	return val;
+ }
+ 
+ /* Macros to iterate over CPU policies */
+@@ -824,6 +839,7 @@ static ssize_t store_scaling_min_freq_limit
+ 		return -EINVAL;
+ 
+ 	store_cpumask_min_limit(policy->related_cpus, val);
++	refresh_frequency_limits(policy);
+ 	return count;
+ }
+ 
