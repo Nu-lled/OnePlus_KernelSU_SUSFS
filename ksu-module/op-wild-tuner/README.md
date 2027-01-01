@@ -1,9 +1,10 @@
-# OnePlus Wild Per-SoC UCLAMP & Efficiency Tuner (KernelSU / Magisk Module)
+# OnePlus Wild Per-SoC Tuner (`op-wild-tuner` v1.1.0)
 
-Optional, zero-daemon runtime companion module for `Nu-lled/OnePlus_KernelSU_SUSFS`.
+Optional, zero-daemon, SCX-aware KernelSU module for `Nu-lled/OnePlus_KernelSU_SUSFS`.
 
-## Key Properties
-- **Reversible**: Disable or uninstall in KernelSU Manager and reboot to restore 100% pure kernel defaults.
-- **Zero Background Overhead**: Runs once after `sys.boot_completed=1` (+15s OxygenOS PowerHAL settle delay), logs applied values to `/data/adb/op_wild_tuner.log`, and exits immediately.
-- **All 6 Silicon Tiers Supported**: Auto-detects OnePlus 13 (`sun`/SM8750 Oryon dual-L2), SM8850/SM8845/SM8975, 4-cluster Snapdragons (SM8650/SM8550/SM8735), 3-cluster Snapdragons (SM8450/SM8475/SM7675/SM8635/SM7635/SM7550), 2-cluster SM6375, MediaTek all-big Dimensity 9300/9400/9500, and MediaTek big.LITTLE.
-- **Configurable**: Edit `/data/adb/op_wild_tuner.conf` (`PROFILE=balanced|battery|performance`, feature toggles, optional `WAKELOCK_FALLBACK_MS`).
+- Runs once after boot (`service.sh`) and exits — zero background daemon.
+- **SCX-ready**: checks active `scaling_governor` and never overrides SCX / HMBird / WALT governors.
+- Auto-detects all 6 OnePlus silicon tiers (`oryon_2cluster`, `qcom_4cluster`, `qcom_3cluster`, `qcom_2cluster`, `mtk_allbig`, `mtk_biglittle`).
+- Adds userspace-only power controls: MGLRU `min_ttl_ms`, RT uclamp override, quiet `tracing_on`/`sched_schedstats`/`iostats`, always-on BLE/Wi-Fi scan reduction, optional ZRAM algorithm switch (`zstd`/`lz4`), opt-in kernel wakelock blocker list, and opt-in Oplus charging bypass.
+- Edit `/data/adb/op_wild_tuner.conf` to switch `PROFILE` (`balanced` | `battery` | `performance`) or toggle any knob.
+- Inspect `/data/adb/op_wild_tuner.log` to confirm applied values. Disable in KernelSU Manager and reboot to revert completely.

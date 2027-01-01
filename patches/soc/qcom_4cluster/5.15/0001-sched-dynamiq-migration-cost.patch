@@ -1,0 +1,22 @@
+From: Nu-lled <fork-hardening@users.noreply.github.com>
+Subject: [PATCH] sched/fair: set 100us migration cost for Qualcomm 4-cluster DynamIQ (SM8650/SM8550/SM8735) (5.15)
+
+Qualcomm 4-cluster DynamIQ (SM8650/SM8550/SM8735): restore a hardware-appropriate 100000 ns (100 us)
+migration cost after fair_5.15.patch sets it to 0.
+
+ABI-safe: modifies initial value of existing variable in kernel/sched/fair.c only.
+---
+ kernel/sched/fair.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+index 58fa593..9e6d519 100644
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -83,5 +83,5 @@ unsigned int sysctl_sched_wakeup_granularity			= 1000000UL;
+ static unsigned int normalized_sysctl_sched_wakeup_granularity	= 1000000UL;
+ 
+-const_debug unsigned int sysctl_sched_migration_cost	= 0UL;
++const_debug unsigned int sysctl_sched_migration_cost	= 100000UL;
+ 
+ int sched_thermal_decay_shift;

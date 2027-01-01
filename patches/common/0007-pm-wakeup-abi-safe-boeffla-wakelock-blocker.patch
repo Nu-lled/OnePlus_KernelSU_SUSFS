@@ -1,0 +1,170 @@
+From: Nu-lled <fork-hardening@users.noreply.github.com>
+Subject: [PATCH] PM / wakeup: add ABI-safe opt-in Boeffla-style wakelock blocker
+
+Expose /sys/class/misc/boeffla_wakelock_blocker/wakelock_blocker (empty by
+default) so users can selectively suppress noisy kernel wakeup_sources by name
+(semicolon-separated, e.g. "qcom_rx_wakelock;wlan_rx_wake").
+
+Design guarantees:
+- 100% GKI KMI/ABI-safe: zero modifications to struct wakeup_source.
+- Zero overhead when unused: fast-path READ_ONCE(boeffla_wl_active) check skips
+  locking completely when the blocklist is empty (default).
+- Safe in atomic/IRQ-off context: uses rwlock_irqsave on a private static table
+  and exits wakeup_source_activate() before ws->active becomes true so
+  wakeup_source_deactivate() accounting stays balanced.
+---
+ drivers/base/power/wakeup.c | 136 ++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 136 insertions(+)
+
+diff --git a/drivers/base/power/wakeup.c b/drivers/base/power/wakeup.c
+index a917219..b40d735 100644
+--- a/drivers/base/power/wakeup.c
++++ b/drivers/base/power/wakeup.c
+@@ -16,6 +16,139 @@
+ #include <linux/debugfs.h>
+ #include <linux/pm_wakeirq.h>
++#include <linux/miscdevice.h>
++#include <linux/rwlock.h>
++#include <linux/string.h>
+ #include <trace/events/power.h>
+ 
++#define BOEFFLA_WL_MAX_LEN	4096
++#define BOEFFLA_WL_MAX_ENTRIES	64
++#define BOEFFLA_WL_NAME_MAX	64
++
++static DEFINE_RWLOCK(boeffla_wl_lock);
++static char boeffla_wl_raw[BOEFFLA_WL_MAX_LEN];
++static char boeffla_wl_entries[BOEFFLA_WL_MAX_ENTRIES][BOEFFLA_WL_NAME_MAX];
++static unsigned int boeffla_wl_count;
++static bool boeffla_wl_active;
++
++static bool boeffla_wl_is_blocked(const char *name)
++{
++	unsigned long flags;
++	unsigned int i;
++	bool blocked = false;
++
++	if (!name || !READ_ONCE(boeffla_wl_active))
++		return false;
++
++	read_lock_irqsave(&boeffla_wl_lock, flags);
++	for (i = 0; i < boeffla_wl_count; i++) {
++		if (!strcmp(boeffla_wl_entries[i], name)) {
++			blocked = true;
++			break;
++		}
++	}
++	read_unlock_irqrestore(&boeffla_wl_lock, flags);
++	return blocked;
++}
++
++static ssize_t wakelock_blocker_show(struct device *dev,
++				     struct device_attribute *attr, char *buf)
++{
++	unsigned long flags;
++	ssize_t len;
++
++	read_lock_irqsave(&boeffla_wl_lock, flags);
++	len = scnprintf(buf, PAGE_SIZE, "%s\n", boeffla_wl_raw);
++	read_unlock_irqrestore(&boeffla_wl_lock, flags);
++	return len;
++}
++
++static ssize_t wakelock_blocker_store(struct device *dev,
++				      struct device_attribute *attr,
++				      const char *buf, size_t count)
++{
++	char *tmp, *p, *tok;
++	unsigned long flags;
++	unsigned int n = 0;
++	size_t copy_len, pos = 0;
++
++	if (count >= BOEFFLA_WL_MAX_LEN)
++		return -EINVAL;
++
++	tmp = kmalloc(BOEFFLA_WL_MAX_LEN, GFP_KERNEL);
++	if (!tmp)
++		return -ENOMEM;
++
++	copy_len = min(count, (size_t)(BOEFFLA_WL_MAX_LEN - 1));
++	memcpy(tmp, buf, copy_len);
++	tmp[copy_len] = '\0';
++	strim(tmp);
++
++	write_lock_irqsave(&boeffla_wl_lock, flags);
++	boeffla_wl_count = 0;
++	boeffla_wl_raw[0] = '\0';
++
++	p = tmp;
++	while ((tok = strsep(&p, ";,\n")) != NULL && n < BOEFFLA_WL_MAX_ENTRIES) {
++		tok = strim(tok);
++		if (!*tok)
++			continue;
++		strscpy(boeffla_wl_entries[n], tok, BOEFFLA_WL_NAME_MAX);
++		pos += scnprintf(boeffla_wl_raw + pos, BOEFFLA_WL_MAX_LEN - pos,
++				 "%s%s", n > 0 ? ";" : "", boeffla_wl_entries[n]);
++		n++;
++	}
++	boeffla_wl_count = n;
++	WRITE_ONCE(boeffla_wl_active, n > 0);
++	write_unlock_irqrestore(&boeffla_wl_lock, flags);
++
++	kfree(tmp);
++	return count;
++}
++
++static ssize_t wakelock_blocker_version_show(struct device *dev,
++					     struct device_attribute *attr,
++					     char *buf)
++{
++	return scnprintf(buf, PAGE_SIZE, "1.1.0-gki-abisafe\n");
++}
++
++static DEVICE_ATTR_RW(wakelock_blocker);
++static DEVICE_ATTR(version, 0444, wakelock_blocker_version_show, NULL);
++
++static struct attribute *boeffla_wl_attrs[] = {
++	&dev_attr_wakelock_blocker.attr,
++	&dev_attr_version.attr,
++	NULL,
++};
++
++static const struct attribute_group boeffla_wl_group = {
++	.attrs = boeffla_wl_attrs,
++};
++
++static struct miscdevice boeffla_wl_device = {
++	.minor = MISC_DYNAMIC_MINOR,
++	.name = "boeffla_wakelock_blocker",
++};
++
++static int __init boeffla_wl_blocker_init(void)
++{
++	int ret;
++
++	ret = misc_register(&boeffla_wl_device);
++	if (ret) {
++		pr_err("boeffla_wl_blocker: misc_register failed (%d)\n", ret);
++		return ret;
++	}
++	ret = sysfs_create_group(&boeffla_wl_device.this_device->kobj,
++				 &boeffla_wl_group);
++	if (ret) {
++		pr_err("boeffla_wl_blocker: sysfs_create_group failed (%d)\n", ret);
++		misc_deregister(&boeffla_wl_device);
++		return ret;
++	}
++	return 0;
++}
++late_initcall(boeffla_wl_blocker_init);
++
+ #include "power.h"
+ 
+@@ -564,4 +697,7 @@ static void wakeup_source_activate(struct wakeup_source *ws)
+ 		return;
+ 
++	if (unlikely(boeffla_wl_is_blocked(ws->name)))
++		return;
++
+ 	ws->active = true;
+ 	ws->active_count++;

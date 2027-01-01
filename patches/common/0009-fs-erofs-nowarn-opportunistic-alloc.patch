@@ -1,0 +1,26 @@
+From: Nu-lled <fork-hardening@users.noreply.github.com>
+Subject: [PATCH] erofs: silence harmless warn_alloc spam on non-blocking decompress
+
+Opportunistic non-blocking page allocations during EROFS decompression
+(GFP_NOWAIT | __GFP_NORETRY) already have a safe built-in fallback path.
+Adding __GFP_NOWARN eliminates kverityd warn_alloc() stack-trace storms and
+their associated CPU stalls during post-boot and app-launch bursts.
+
+ABI-safe: modifies local GFP flags in fs/erofs/zdata.c only.
+---
+ fs/erofs/zdata.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/fs/erofs/zdata.c b/fs/erofs/zdata.c
+index a569ff9..73b61fe 100644
+--- a/fs/erofs/zdata.c
++++ b/fs/erofs/zdata.c
+@@ -1224,7 +1224,7 @@ static int z_erofs_decompress_pcluster(struct z_erofs_decompress_backend *be,
+ 					.partial_decoding = pcl->partial,
+ 					.fillgaps = pcl->multibases,
+ 					.gfp = pcl->besteffort ? GFP_KERNEL :
+-						GFP_NOWAIT | __GFP_NORETRY
++						GFP_NOWAIT | __GFP_NORETRY | __GFP_NOWARN
+ 				 }, be->pagepool);
+ 
+ 	/* must handle all compressed pages before actual file pages */

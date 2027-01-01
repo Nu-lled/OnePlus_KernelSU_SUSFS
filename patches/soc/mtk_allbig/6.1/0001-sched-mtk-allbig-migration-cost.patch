@@ -1,0 +1,22 @@
+From: Nu-lled <fork-hardening@users.noreply.github.com>
+Subject: [PATCH] sched/fair: set 150us migration cost for MediaTek all-big Dimensity (D9300/D9400/D9500) (6.1)
+
+MediaTek all-big Dimensity (D9300/D9400/D9500): restore a hardware-appropriate 150000 ns (150 us)
+migration cost after fair_6.1.patch sets it to 0.
+
+ABI-safe: modifies initial value of existing variable in kernel/sched/fair.c only.
+---
+ kernel/sched/fair.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+index cf7658c..3911246 100644
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -125,5 +125,5 @@ unsigned int sysctl_sched_wakeup_granularity			= 1000000UL;
+ static unsigned int normalized_sysctl_sched_wakeup_granularity	= 1000000UL;
+ 
+-const_debug unsigned int sysctl_sched_migration_cost	= 0UL;
++const_debug unsigned int sysctl_sched_migration_cost	= 150000UL;
+ 
+ int sched_thermal_decay_shift;

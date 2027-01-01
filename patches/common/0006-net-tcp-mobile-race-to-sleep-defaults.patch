@@ -1,0 +1,31 @@
+From: Nu-lled <fork-hardening@users.noreply.github.com>
+Subject: [PATCH] net/ipv4: tune default TCP timers and buffers for mobile radio efficiency
+
+Optimize out-of-the-box TCP defaults for mobile cellular (5G/LTE) and Wi-Fi:
+- sysctl_tcp_fin_timeout: 20 * HZ (down from 60s) to release half-closed sockets faster
+- sysctl_tcp_notsent_lowat: 131072 (128 KB) to eliminate upload bufferbloat
+- sysctl_tcp_slow_start_after_idle: 0 so connections stay warm across short mobile DRX
+  idle windows, finishing bursts faster so the modem returns to sleep sooner
+
+All values remain runtime-tunable via /proc/sys/net/ipv4/tcp_*.
+ABI-safe: modifies default assignments inside tcp_sk_init() only.
+---
+ net/ipv4/tcp_ipv4.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/net/ipv4/tcp_ipv4.c b/net/ipv4/tcp_ipv4.c
+index 4167e8a..b1a2845 100644
+--- a/net/ipv4/tcp_ipv4.c
++++ b/net/ipv4/tcp_ipv4.c
+@@ -3216,4 +3216,4 @@ static int __net_init tcp_sk_init(struct net *net)
+ 	net->ipv4.sysctl_tcp_orphan_retries = 0;
+-	net->ipv4.sysctl_tcp_fin_timeout = TCP_FIN_TIMEOUT;
+-	net->ipv4.sysctl_tcp_notsent_lowat = UINT_MAX;
++	net->ipv4.sysctl_tcp_fin_timeout = 20 * HZ;
++	net->ipv4.sysctl_tcp_notsent_lowat = 131072;
+ 	net->ipv4.sysctl_tcp_tw_reuse = 2;
+@@ -3229,3 +3229,3 @@ static int __net_init tcp_sk_init(struct net *net)
+ 	net->ipv4.sysctl_tcp_recovery = TCP_RACK_LOSS_DETECTION;
+-	net->ipv4.sysctl_tcp_slow_start_after_idle = 1; /* By default, RFC2861 behavior.  */
++	net->ipv4.sysctl_tcp_slow_start_after_idle = 0; /* Race-to-sleep across mobile DRX */
+ 	net->ipv4.sysctl_tcp_retrans_collapse = 1;

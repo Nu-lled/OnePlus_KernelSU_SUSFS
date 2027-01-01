@@ -1,0 +1,20 @@
+From: Nu-lled <fork-hardening@users.noreply.github.com>
+Subject: [PATCH] net/ipv4: enable TCP Fast Open client+server by default
+
+Enable TFO_CLIENT_ENABLE | TFO_SERVER_ENABLE (3) by default to save 1 RTT on
+repeated mobile connections so the radio completes transfers and sleeps sooner.
+
+ABI-safe: modifies default assignment inside tcp_sk_init() only.
+---
+ net/ipv4/tcp_ipv4.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/net/ipv4/tcp_ipv4.c b/net/ipv4/tcp_ipv4.c
+index 5afe5e5..80f626e 100644
+--- a/net/ipv4/tcp_ipv4.c
++++ b/net/ipv4/tcp_ipv4.c
+@@ -3504,3 +3504,3 @@ static int __net_init tcp_sk_init(struct net *net)
+ 	net->ipv4.sysctl_tcp_backlog_ack_defer = 1;
+-	net->ipv4.sysctl_tcp_fastopen = TFO_CLIENT_ENABLE;
++	net->ipv4.sysctl_tcp_fastopen = TFO_CLIENT_ENABLE | TFO_SERVER_ENABLE;
+ 	net->ipv4.sysctl_tcp_fastopen_blackhole_timeout = 0;

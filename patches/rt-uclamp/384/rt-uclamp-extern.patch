@@ -1,0 +1,23 @@
+From: Nu-lled <fork-hardening@users.noreply.github.com>
+Subject: [PATCH] sched/uclamp: set RT default uclamp_min to 384 for flagship Oryon / Dimensity all-big tiers (37.5% capacity)
+
+Stock GKI sets sysctl_sched_uclamp_util_min_rt_default = SCHED_CAPACITY_SCALE (1024),
+forcing every brief RT task (120Hz SurfaceFlinger, audio mixer, sensor HAL) to spike
+big/Prime cores to 100% max clock. Lowering the default to 384 significantly cuts
+screen-on and idle power spikes while preserving smooth RT latency.
+
+Remains runtime-tunable via /proc/sys/kernel/sched_util_clamp_min_rt_default.
+ABI-safe: modifies default initializer in kernel/sched/core.c only.
+---
+ kernel/sched/core.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/kernel/sched/core.c b/kernel/sched/core.c
+index a1c353a..ebaad38 100644
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -1424,3 +1424,3 @@ static unsigned int __maybe_unused sysctl_sched_uclamp_util_max = SCHED_CAPACITY
+  */
+-unsigned int sysctl_sched_uclamp_util_min_rt_default = SCHED_CAPACITY_SCALE;
++unsigned int sysctl_sched_uclamp_util_min_rt_default = 384;
+ 
