@@ -1,0 +1,6 @@
+id=op_wild_tuner
+name=OnePlus Wild Per-SoC UCLAMP & Efficiency Tuner
+version=v1.0.0
+versionCode=100
+author=Nu-lled
+description=Zero-daemon, topology-aware post-boot uclamp, schedutil, VM, and BBRv3/FQ tuner for OnePlus WildKernels across all 6 Qualcomm & MediaTek silicon tiers. Reversible on disable.
